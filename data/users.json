@@ -1,0 +1,23 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "role": "admin",
+    "salt": "09cd7e59f913a570f256b151769dabae",
+    "passwordHash": "8478f747e0a2a3ca704fe063d05d9b81867eff14b7ea21d090f8d27c180d58b3"
+  },
+  {
+    "id": 2,
+    "username": "editor",
+    "role": "editor",
+    "salt": "4c26c44bea08e87d9dcd3d4b57ea1575",
+    "passwordHash": "7e1da099fb9813afe363f169c075143647cf82bfa6e386894bf7f4604d0cee0d"
+  },
+  {
+    "id": 3,
+    "username": "asisten",
+    "role": "editor",
+    "salt": "eb44e03711718404017d37b3a9965c5b",
+    "passwordHash": "fc836d68feb745507c44a283663337f5ed5274939e15f62240b0c33c09c01319"
+  }
+]

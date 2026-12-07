@@ -1,0 +1,35 @@
+[
+  {
+    "id": "EVT-1796572598608",
+    "name": "Makassar Fest",
+    "location": "Makassar",
+    "coordinates": {
+      "latitude": -5.1477,
+      "longitude": 119.4327
+    },
+    "eventDate": "2026-12-12",
+    "weatherAnalysis": {
+      "fetchedAt": "2026-12-06T15:56:39.525Z",
+      "temperature": 27.2,
+      "temperatureUnit": "°C",
+      "windSpeed": 2.4,
+      "windSpeedUnit": "km/h",
+      "weatherCode": 3,
+      "weatherDescription": "Mendung Berawan Tebal",
+      "safetyStatus": "AMAN - KONDISI BAIK",
+      "safetyLevel": "SAFE",
+      "recommendation": "Cuaca kondusif dan bersahabat untuk kegiatan outdoor. Tetap bawa perlengkapan standar."
+    },
+    "weatherError": null,
+    "locationInfo": {
+      "displayName": "Ballaparang, Rappocini, Makassar, Sulawesi Selatan, Indonesia",
+      "city": "Makassar",
+      "state": "Sulawesi Selatan",
+      "country": "Indonesia",
+      "source": "Nominatim / OpenStreetMap",
+      "fetchedAt": "2026-12-06T15:56:39.327Z"
+    },
+    "locationError": null,
+    "createdAt": "2026-12-06T15:56:39.525Z"
+  }
+]
