@@ -1,0 +1,22 @@
+{
+  "name": "proyek-rekayasa-api-subcpmk4",
+  "version": "2.0.0",
+  "description": "REST (v1 deprecated, v2) + GraphQL, integrasi Open-Meteo & Nominatim",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "client": "node client.js"
+  },
+  "keywords": [
+    "restful-api",
+    "nodejs",
+    "http-module",
+    "open-meteo"
+  ],
+  "author": "Kelompok Rekayasa API",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "graphql": "^16.9.0"
+  }
+}
