@@ -1,0 +1,1532 @@
+openapi: 3.0.3
+info:
+  title: API Event Outdoor & Analisis Cuaca - Kelompok 4
+  version: 2.0.0
+  description: 'RESTful API + GraphQL untuk mengelola jadwal kegiatan outdoor dan pesertanya, diperkaya dua public API (**Open-Meteo**
+    untuk cuaca dan **Nominatim** untuk alamat). Dibuat dengan modul native `http` Node.js.
+
+
+    **Kelompok 4 - Rekayasa API (Sub-CPMK 4)**
+
+
+    ## Versioning
+
+    | Versi | Status | Keterangan |
+
+    |---|---|---|
+
+    | `/v1` | **DEPRECATED** | Bentuk data lama. Setiap response memuat header `Deprecation: true`, `Sunset`, dan `Link` ke
+    penggantinya. |
+
+    | `/v2` | Aktif | Breaking change: `location` menjadi objek (nama + koordinat + alamat), `eventDate` menjadi `date`, `weatherAnalysis`
+    menjadi `weather` terstruktur, serta resource baru `participants`. |
+
+
+    ## Keamanan berlapis
+
+    1. **API key** - seluruh request wajib header `x-api-key`.
+
+    2. **Login & token JWT** - `POST /api/login` (HS256, berlaku 1 jam), dikirim lewat `Authorization: Bearer <token>`.
+
+    3. **Role** - `admin`: semua operasi; `editor`: lihat, tambah, ubah (hapus -> 403).
+
+    4. **Anti brute-force** - 3 kali gagal login -> diblokir 60 detik (429).
+
+
+    ## Ketahanan terhadap public API
+
+    Open-Meteo dan Nominatim dipanggil paralel dari sisi server dengan timeout (4 detik). Jika lambat atau tidak dapat dihubungi,
+    server tetap berjalan: event tetap tersimpan, field terkait berstatus `available: false` beserta `reason`, dan response
+    memuat `warnings`.
+
+
+    ## Akun demo
+
+    | Username | Password | Role |
+
+    |---|---|---|
+
+    | admin | admin123 | admin |
+
+    | editor | editor123 | editor |
+
+    | asisten | asisten123 | editor |'
+servers:
+- url: http://localhost:3000
+  description: Server lokal
+tags:
+- name: Auth
+- name: Events v2
+- name: Participants v2
+- name: GraphQL
+- name: Events v1 (deprecated)
+  description: DEPRECATED - gunakan v2
+security:
+- ApiKeyAuth: []
+paths:
+  /api/login:
+    post:
+      tags:
+      - Auth
+      summary: Login admin / editor
+      description: Memvalidasi username & password (hash scrypt) lalu mengembalikan token JWT HS256 bertanda tangan, berlaku
+        1 jam. 3 kali gagal berturut-turut memblokir username 60 detik (429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: admin
+              password: admin123
+      responses:
+        '200':
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          description: Method tidak diizinkan (lihat header Allow)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Terlalu banyak percobaan login, diblokir 60 detik
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/events:
+    get:
+      tags:
+      - Events v1 (deprecated)
+      deprecated: true
+      summary: Ambil semua event / satu event (bentuk data LAMA)
+      description: '**DEPRECATED** - akan dihentikan pada tanggal `Sunset`. Gunakan `GET /v2/events`.'
+      parameters:
+      - name: id
+        in: query
+        required: false
+        description: ID event, contoh `EVT-1733400000000`
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil. Tanpa `id` -> daftar; dengan `id` -> satu event
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/EventListV1Response'
+                - $ref: '#/components/schemas/EventSingleV1Response'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+    post:
+      tags:
+      - Events v1 (deprecated)
+      deprecated: true
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Buat event (admin / editor) - bentuk lama
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreateV1'
+            example:
+              name: Pendakian
+              location: Makassar
+              latitude: -5.1477
+              longitude: 119.4327
+              date: '2026-12-20'
+      responses:
+        '201':
+          description: Event dibuat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSingleV1Response'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+    put:
+      tags:
+      - Events v1 (deprecated)
+      deprecated: true
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Ubah event (admin / editor) - bentuk lama
+      parameters:
+      - name: id
+        in: query
+        required: true
+        description: ID event, contoh `EVT-1733400000000`
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventUpdateV1'
+            example:
+              name: Nama Baru
+      responses:
+        '200':
+          description: Event diubah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSingleV1Response'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+    delete:
+      tags:
+      - Events v1 (deprecated)
+      deprecated: true
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Hapus event (khusus admin)
+      parameters:
+      - name: id
+        in: query
+        required: true
+        description: ID event, contoh `EVT-1733400000000`
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Event dihapus
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Deprecation:
+              description: 'Selalu `true`: operasi ini deprecated'
+              schema:
+                type: string
+                example: 'true'
+            Sunset:
+              description: Tanggal API v1 dihentikan (HTTP-date)
+              schema:
+                type: string
+                example: Wed, 30 Jun 2027 23:59:59 GMT
+            Link:
+              description: Menunjuk ke versi pengganti (`rel="successor-version"`)
+              schema:
+                type: string
+                example: </v2/events>; rel="successor-version"
+  /v2/events:
+    get:
+      tags:
+      - Events v2
+      summary: Daftar semua event
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventListResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - Events v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Buat event (admin / editor)
+      description: Server memanggil **dua public API** (Open-Meteo untuk cuaca, Nominatim untuk alamat). Bila salah satu lambat/gagal,
+        event tetap tersimpan (201) dan response memuat `weather.available=false` / `location.address.available=false` serta
+        `warnings`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreate'
+            example:
+              name: Pendakian Bawakaraeng
+              date: '2026-12-20'
+              location:
+                name: Makassar
+                latitude: -5.1477
+                longitude: 119.4327
+      responses:
+        '201':
+          description: Event dibuat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSingleResponse'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL event baru
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v2/events/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: EVT-1733400000000
+    get:
+      tags:
+      - Events v2
+      summary: Detail satu event beserta daftar pesertanya
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSingleResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+      - Events v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Ubah event (admin / editor)
+      description: Semua field opsional. Bila `location.latitude/longitude` berubah, cuaca & alamat diambil ulang.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventUpdate'
+            example:
+              name: Nama Baru
+      responses:
+        '200':
+          description: Event diubah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSingleResponse'
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+      - Events v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Hapus event + seluruh pesertanya (khusus admin)
+      responses:
+        '200':
+          description: Event dihapus
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v2/events/{id}/participants:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: EVT-1733400000000
+    get:
+      tags:
+      - Participants v2
+      summary: Daftar peserta milik satu event
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantListResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v2/participants:
+    get:
+      tags:
+      - Participants v2
+      summary: Daftar peserta (semua, atau filter per event)
+      parameters:
+      - name: eventId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantListResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - Participants v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Daftarkan peserta ke event (admin / editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantCreate'
+            example:
+              eventId: EVT-1733400000000
+              name: Budi Santoso
+              email: budi@mail.com
+      responses:
+        '201':
+          description: Peserta dibuat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantSingleResponse'
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Event tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Konflik data (mis. email sudah terdaftar pada event ini)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v2/participants/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: PRT-1733400000000-123
+    get:
+      tags:
+      - Participants v2
+      summary: Detail satu peserta
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantSingleResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Peserta tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+      - Participants v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Ubah peserta (admin / editor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantUpdate'
+            example:
+              name: Budi S.
+      responses:
+        '200':
+          description: Peserta diubah
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantSingleResponse'
+        '400':
+          description: 'Request tidak valid: field wajib kurang, format salah, atau JSON rusak'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Peserta tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Konflik data (mis. email sudah terdaftar pada event ini)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+      - Participants v2
+      security:
+      - ApiKeyAuth: []
+        BearerAuth: []
+      summary: Hapus peserta (khusus admin)
+      responses:
+        '200':
+          description: Peserta dihapus
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          description: API key tidak ada/salah, belum login, atau token tidak valid/kedaluwarsa/dipalsukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role tidak berhak melakukan tindakan ini
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Peserta tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /graphql:
+    post:
+      tags:
+      - GraphQL
+      summary: Endpoint GraphQL
+      description: 'Satu endpoint untuk semua operasi GraphQL, dengan aturan data & validasi yang sama dengan REST.
+
+
+        **Query:** `events`, `event(id: ID!)`, `participants(eventId: ID)` (relasi `Event.participants` dan `Participant.event`).
+
+
+        **Mutation:** `createParticipant` & `updateParticipant` (admin / editor), `deleteParticipant` (admin).
+
+
+        **Keamanan:** header `x-api-key` wajib. Mutation wajib `Authorization: Bearer <token>`. Kegagalan dikembalikan dengan
+        HTTP status `401` / `403` / `400` / `404` / `409` dan `errors[].extensions.statusCode`.'
+      security:
+      - ApiKeyAuth: []
+      - ApiKeyAuth: []
+        BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GraphQLRequest'
+            examples:
+              query:
+                summary: Query event + peserta (relasi)
+                value:
+                  query: '{ events { id name participantCount participants { name email } } }'
+              queryArg:
+                summary: Query dengan argumen
+                value:
+                  query: 'query($id: ID!){ event(id:$id){ name weather{ temperatureC } location{ address{ city } } } }'
+                  variables:
+                    id: EVT-1733400000000
+              mutation:
+                summary: Mutation (wajib token)
+                value:
+                  query: mutation{ createParticipant(eventId:"EVT-1733400000000", name:"Budi", email:"budi@mail.com"){ id
+                    name } }
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '400':
+          description: Query salah / validasi gagal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '401':
+          description: API key hilang, atau mutation tanpa login / token tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '403':
+          description: Role tidak berhak menjalankan mutation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '404':
+          description: Data tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '409':
+          description: Konflik data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphQLResponse'
+        '405':
+          description: Method tidak diizinkan (lihat header Allow)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: 'Contoh: `kel4-postman-8e15b0f4`'
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token dari POST /api/login
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+          example: admin
+        password:
+          type: string
+          example: admin123
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+    LoginResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        statusCode:
+          type: integer
+          example: 200
+        message:
+          type: string
+        token:
+          type: string
+          description: JWT HS256
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          example: 3600
+        user:
+          $ref: '#/components/schemas/User'
+    Error:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - fail
+          - error
+        statusCode:
+          type: integer
+        message:
+          type: string
+    MessageResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        statusCode:
+          type: integer
+          example: 200
+        message:
+          type: string
+    Warnings:
+      type: array
+      items:
+        type: string
+      description: Muncul bila salah satu public API gagal / timeout
+    Coordinates:
+      type: object
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+    WeatherAnalysisV1:
+      type: object
+      nullable: true
+      description: null bila Open-Meteo gagal/timeout
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+        temperature:
+          type: number
+        temperatureUnit:
+          type: string
+          example: °C
+        windSpeed:
+          type: number
+        windSpeedUnit:
+          type: string
+          example: km/h
+        weatherCode:
+          type: integer
+        weatherDescription:
+          type: string
+        safetyStatus:
+          type: string
+        safetyLevel:
+          type: string
+          enum:
+          - SAFE
+          - WARNING
+          - DANGER
+        recommendation:
+          type: string
+    EventV1:
+      type: object
+      deprecated: true
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        location:
+          type: string
+          description: 'v1: teks nama lokasi'
+        coordinates:
+          $ref: '#/components/schemas/Coordinates'
+        eventDate:
+          type: string
+          example: '2026-12-20'
+        weatherAnalysis:
+          $ref: '#/components/schemas/WeatherAnalysisV1'
+        createdAt:
+          type: string
+          format: date-time
+    EventSingleV1Response:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/EventV1'
+        warnings:
+          $ref: '#/components/schemas/Warnings'
+    EventListV1Response:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventV1'
+    EventCreateV1:
+      type: object
+      required:
+      - name
+      - location
+      - latitude
+      - longitude
+      - date
+      properties:
+        name:
+          type: string
+        location:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        date:
+          type: string
+          example: '2026-12-20'
+    EventUpdateV1:
+      type: object
+      properties:
+        name:
+          type: string
+        location:
+          type: string
+        date:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+    Address:
+      type: object
+      properties:
+        available:
+          type: boolean
+        reason:
+          type: string
+          description: Alasan bila available=false
+        displayName:
+          type: string
+        city:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        source:
+          type: string
+          example: Nominatim / OpenStreetMap
+    LocationV2:
+      type: object
+      description: 'BREAKING vs v1: lokasi kini objek (v1: string + coordinates terpisah)'
+      properties:
+        name:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        address:
+          $ref: '#/components/schemas/Address'
+    Safety:
+      type: object
+      properties:
+        level:
+          type: string
+          enum:
+          - SAFE
+          - WARNING
+          - DANGER
+        status:
+          type: string
+        recommendation:
+          type: string
+    WeatherV2:
+      type: object
+      description: 'BREAKING vs v1 (`weatherAnalysis`): struktur baru, selalu ada'
+      properties:
+        available:
+          type: boolean
+        reason:
+          type: string
+        temperatureC:
+          type: number
+        windSpeedKmh:
+          type: number
+        weatherCode:
+          type: integer
+        condition:
+          type: string
+        safety:
+          $ref: '#/components/schemas/Safety'
+        fetchedAt:
+          type: string
+          format: date-time
+    Participant:
+      type: object
+      properties:
+        id:
+          type: string
+          example: PRT-1733400000000-123
+        eventId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+    EventV2:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        date:
+          type: string
+          description: 'v1: eventDate'
+          example: '2026-12-20'
+        location:
+          $ref: '#/components/schemas/LocationV2'
+        weather:
+          $ref: '#/components/schemas/WeatherV2'
+        participantCount:
+          type: integer
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+          description: Hanya pada GET /v2/events/{id}
+        createdAt:
+          type: string
+          format: date-time
+    EventSingleResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/EventV2'
+        warnings:
+          $ref: '#/components/schemas/Warnings'
+    EventListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventV2'
+    EventCreate:
+      type: object
+      required:
+      - name
+      - date
+      - location
+      properties:
+        name:
+          type: string
+        date:
+          type: string
+          example: '2026-12-20'
+        location:
+          type: object
+          properties:
+            name:
+              type: string
+            latitude:
+              type: number
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              minimum: -180
+              maximum: 180
+          required:
+          - name
+          - latitude
+          - longitude
+    EventUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        date:
+          type: string
+        location:
+          type: object
+          properties:
+            name:
+              type: string
+            latitude:
+              type: number
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              minimum: -180
+              maximum: 180
+    ParticipantCreate:
+      type: object
+      required:
+      - eventId
+      - name
+      - email
+      properties:
+        eventId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    ParticipantUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    ParticipantSingleResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Participant'
+    ParticipantListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        statusCode:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+    GraphQLRequest:
+      type: object
+      required:
+      - query
+      properties:
+        query:
+          type: string
+        variables:
+          type: object
+          additionalProperties: true
+        operationName:
+          type: string
+    GraphQLResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          nullable: true
+          additionalProperties: true
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              message:
+                type: string
+              extensions:
+                type: object
+                properties:
+                  statusCode:
+                    type: integer
